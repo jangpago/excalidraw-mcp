@@ -54,20 +54,62 @@ export default function App() {
       typeof value === 'number' && Number.isFinite(value) ? value : fallback
 
     const LABEL_EXPAND_SHAPES = new Set(['rectangle', 'ellipse', 'diamond'])
-    const LONG_LABEL_THRESHOLD = 24
+    // Visual-width threshold in "em" units (≈ chars for Latin). Wide (CJK) glyphs
+    // count ~1 unit each, so Korean/Chinese/Japanese labels trip this correctly.
+    const LONG_LABEL_THRESHOLD = 14
+
+    // Approximate per-character advance width in "em" units, used only to pre-size
+    // label containers. East-Asian "wide" / full-width glyphs (Hangul, Kana, Han,
+    // full-width forms, CJK punctuation, emoji) render at ~1em; Latin & narrow
+    // symbols at ~0.58em. Under-measuring wide glyphs made auto-sized label boxes
+    // too narrow, so Excalidraw wrapped the text and clipped it vertically.
+    // Over-estimating slightly is intentional: a roomy box never clips.
+    const isWideCodePoint = (cp: number) =>
+      (cp >= 0x1100 && cp <= 0x115f) || // Hangul Jamo
+      cp === 0x2329 ||
+      cp === 0x232a || // Angle brackets 〈 〉
+      (cp >= 0x2e80 && cp <= 0x303e) || // CJK radicals / Kangxi / symbols & punctuation
+      (cp >= 0x3041 && cp <= 0x33ff) || // Kana, CJK letters/symbols, enclosed & compat
+      (cp >= 0x3400 && cp <= 0x4dbf) || // CJK Unified Ext A
+      (cp >= 0x4e00 && cp <= 0x9fff) || // CJK Unified Ideographs
+      (cp >= 0xa000 && cp <= 0xa4cf) || // Yi
+      (cp >= 0xa960 && cp <= 0xa97f) || // Hangul Jamo Extended-A
+      (cp >= 0xac00 && cp <= 0xd7a3) || // Hangul Syllables
+      (cp >= 0xf900 && cp <= 0xfaff) || // CJK Compatibility Ideographs
+      (cp >= 0xfe10 && cp <= 0xfe19) || // Vertical Forms
+      (cp >= 0xfe30 && cp <= 0xfe6f) || // CJK Compatibility & Small Form Variants
+      (cp >= 0xff01 && cp <= 0xff60) || // Fullwidth Forms (halfwidth kana ff61+ excluded)
+      (cp >= 0xffe0 && cp <= 0xffe6) || // Fullwidth Signs
+      (cp >= 0x1b000 && cp <= 0x1b16f) || // Kana Supplement / Extended
+      (cp >= 0x1f200 && cp <= 0x1f2ff) || // Enclosed Ideographic Supplement
+      (cp >= 0x1f300 && cp <= 0x1faff) || // Emoji & pictographs
+      (cp >= 0x20000 && cp <= 0x3fffd) // CJK Unified Ext B-G / SIP
+
+    const charWidthUnits = (codePoint: number) => (isWideCodePoint(codePoint) ? 1.05 : 0.58)
+
+    const measureLineUnits = (line: string) => {
+      let units = 0
+      for (const ch of line) {
+        units += charWidthUnits(ch.codePointAt(0) ?? 0)
+      }
+      return units
+    }
+
+    const measureTextUnits = (text: string) =>
+      Math.max(...text.split('\n').map((line) => measureLineUnits(line)), 0)
+
+    const estimateLabelTextBox = (text: string, fontSize = 20) => {
+      const lines = text.split('\n')
+      const maxUnits = Math.max(...lines.map((line) => measureLineUnits(line)), 1)
+      return {
+        width: Math.ceil(maxUnits * fontSize + 32),
+        height: Math.ceil(lines.length * fontSize * 1.35 + 24),
+      }
+    }
 
     const normalizeElementTextMarkup = (element: any) => {
       if (!element || typeof element !== 'object') return element
       return sanitizeElementTextFields(element as Record<string, unknown>) as any
-    }
-
-    const estimateLabelTextBox = (text: string, fontSize = 20) => {
-      const lines = text.split('\n')
-      const maxChars = Math.max(...lines.map((line) => line.length), 1)
-      return {
-        width: Math.ceil(maxChars * fontSize * 0.58 + 32),
-        height: Math.ceil(lines.length * fontSize * 1.35 + 24),
-      }
     }
 
     const expandContainerForLongLabel = (element: any) => {
@@ -81,7 +123,7 @@ export default function App() {
 
       const isLongLabel =
         labelText.includes('\n') ||
-        labelText.replace(/\s+/g, ' ').trim().length > LONG_LABEL_THRESHOLD
+        measureTextUnits(labelText.replace(/\s+/g, ' ').trim()) > LONG_LABEL_THRESHOLD
       if (!isLongLabel) return element
 
       const fontSize =
