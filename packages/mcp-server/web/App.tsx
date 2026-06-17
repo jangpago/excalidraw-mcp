@@ -103,13 +103,32 @@ export default function App() {
       const maxUnits = Math.max(...lines.map((line) => measureLineUnits(line)), 1)
       return {
         width: Math.ceil(maxUnits * fontSize + 32),
-        height: Math.ceil(lines.length * fontSize * 1.35 + 24),
+        height: Math.ceil(lines.length * fontSize * 1.85 + 30),
       }
     }
 
     const normalizeElementTextMarkup = (element: any) => {
       if (!element || typeof element !== 'object') return element
       return sanitizeElementTextFields(element as Record<string, unknown>) as any
+    }
+
+    // Excalidraw's built-in default text font is hand-drawn (Virgil) with tight
+    // line metrics, which reads as cursive and crams multi-line labels. Default to
+    // a clean sans (Nunito = Excalidraw "Normal") and roomier line spacing, but only
+    // when the caller did not set these explicitly so intentional overrides survive.
+    const DEFAULT_FONT_FAMILY = 6 // Nunito (sans). 1=Virgil / 5=Excalifont are hand-drawn.
+    const DEFAULT_LINE_HEIGHT = 1.7
+    const applyTextStyleDefaults = (element: any) => {
+      if (!element || typeof element !== 'object') return element
+      if (element.type === 'text') {
+        if (element.fontFamily == null) element.fontFamily = DEFAULT_FONT_FAMILY
+        if (element.lineHeight == null) element.lineHeight = DEFAULT_LINE_HEIGHT
+      }
+      if (element.label && typeof element.label === 'object') {
+        if (element.label.fontFamily == null) element.label.fontFamily = DEFAULT_FONT_FAMILY
+        if (element.label.lineHeight == null) element.label.lineHeight = DEFAULT_LINE_HEIGHT
+      }
+      return element
     }
 
     const expandContainerForLongLabel = (element: any) => {
@@ -654,7 +673,7 @@ export default function App() {
         const result = await parseMermaidToExcalidraw(mermaidDiagram, {})
         const parsedElements = Array.isArray(result.elements) ? result.elements : []
         const normalizedParsedElements = parsedElements.map((el) =>
-          expandContainerForLongLabel(normalizeElementTextMarkup(el)),
+          expandContainerForLongLabel(applyTextStyleDefaults(normalizeElementTextMarkup(el))),
         )
         const convertedElements = convertToExcalidrawElements(normalizedParsedElements as any, {
           regenerateIds: false,
@@ -768,7 +787,7 @@ export default function App() {
             // Convert skeleton data to complete Excalidraw elements
             const newElements = convertToExcalidrawElements(
               (Array.isArray(msg.skeletons) ? msg.skeletons : []).map((el: any) =>
-                expandContainerForLongLabel(normalizeElementTextMarkup(el)),
+                expandContainerForLongLabel(applyTextStyleDefaults(normalizeElementTextMarkup(el))),
               ),
               { regenerateIds: false }, // Preserve server-generated IDs
             )
